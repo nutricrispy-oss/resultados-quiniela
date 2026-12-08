@@ -128,10 +128,6 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:6px 0 0}
 .lhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .icon-btn.sm{min-width:36px;height:36px;font-size:15px;padding:0 8px}
 .linkbtn{border:0;background:none;color:inherit;text-decoration:underline;font:inherit;font-weight:800;cursor:pointer;padding:0 0 0 6px}
-#bol .btn{margin-bottom:10px}
-#bol .chips{flex-wrap:wrap;overflow:visible}
-#bol .list .li{align-items:flex-start}
-#bol .list .li .am{white-space:nowrap}
 .empty{text-align:center;color:var(--muted);padding:24px 0;font-weight:700}
 </style>
 </head>
@@ -152,7 +148,6 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:6px 0 0}
   <button class="tabbtn" data-tab="mil"><span>💵</span>Por mil</button>
   <button class="tabbtn" data-tab="res"><span>🎰</span>Resultados</button>
   <button class="tabbtn" data-tab="sue"><span>💭</span>Sueños</button>
-  <button class="tabbtn" data-tab="bol"><span>🧾</span>Boleta</button>
 </div></nav>
 <div id="toast"></div>
 
@@ -583,7 +578,7 @@ function renderRes(app){
   <button class="btn full" id="gres" style="background:var(--accent);color:var(--accent-ink)">Guardar resultados</button>
   <a class="btn ghost full" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://www.quiniela.com.py/resultados" target="_blank" rel="noopener">Abrir página oficial</a></section>`;
   if(RDATE!==hoyStr()) h+=`<div class="banner">Mostrando resultados del ${iso2fmt(RDATE)}. <button class="linkbtn" id="rhoy">Volver a hoy</button></div>`;
-  h+=`<p class="meta">Tocá una bola para ver qué significan sus 2 últimas cifras. Los resultados quedan guardados por fecha para verificar boletas.</p>`;
+  h+=`<p class="meta">Tocá una bola para ver qué significan sus 2 últimas cifras. Los resultados quedan guardados por fecha.</p>`;
   lista.forEach(([k,nm,ic])=>{
     const nums=day[k];
     h+=`<section class="card"><h2>${ic} ${nm}</h2>`;
@@ -605,7 +600,7 @@ function renderRes(app){
     const f=e.target.files&&e.target.files[0];if(!f) return;
     const url=URL.createObjectURL(f),pg=$('#rprog',app),msg=$('#rmsg',app);msg.textContent='';
     try{
-      const r=await leerFoto(url,(t,x)=>{pg.textContent=t+(x?' '+Math.round(x*100)+'%':'');},parseResultados,r=>r.fecha&&r.sorteo&&r.nums.every(Boolean),true);
+      const r=await leerFoto(url,(t,x)=>{pg.textContent=t+(x?' '+Math.round(x*100)+'%':'');},parseResultados,r=>r.fecha&&r.sorteo&&r.nums.every(Boolean));
       pg.textContent='';
       const fi=r.fecha?fmt2iso(r.fecha):null;if(fi) RDATE=fi;
       const dom=new Date(RDATE+'T12:00:00').getDay()===0;
@@ -633,86 +628,6 @@ function resText(k){
 }
 
 /*ENGINE*/
-/* ---------- Motor de cálculo de boletas (Reglamento de la Quiniela) ---------- */
-const MULT={1:6,2:60,3:400};           // Art. 8: veces que paga a la cabeza (1, 2 y 3 cifras)
-const PERMS=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
-function evalLinea(L,res){
-  const bad=msg=>({ok:false,msg});
-  const m=Number(L.m)||0, p=Number(L.p)||0;
-  if(!m) return bad('Falta el monto.');
-  if(L.tipo==='red'){
-    const a=String(L.n||""),b=String(L.n2||""),q2=Number(L.p2)||0;
-    if(a.length!==2||b.length!==2) return bad('La redoblona se juega con 2 cifras en cada número.');
-    if(p<1||p>14) return bad('La postura 1 va de 1 a 14.');
-    if(q2<7||q2>14) return bad('La postura de la redoblona va de 7 a 14.');
-    if(q2<p) return bad('La postura de la redoblona no puede ser menor que la primera.');
-    const SA=[],SB=[],ini=p===1?2:1,fin=p===1?Math.min(14,q2+1):q2; // Art. 42.8 y 42.9
-    for(let i=1;i<=p;i++) if(res[i-1].slice(-2)===a) SA.push(i);
-    for(let i=ini;i<=fin;i++) if(res[i-1].slice(-2)===b) SB.push(i);
-    let pares=0; SA.forEach(x=>SB.forEach(y=>{if(x!==y) pares++;}));
-    const unitario=m*60/p*60/q2, maxPago=900*m/p;                         // Art. 42.10 y 42.11
-    const bruto=pares*unitario, premio=Math.min(bruto,maxPago);
-    return {ok:true,premio,jugado:m,pos:pares?SA.concat(SB):[],topeado:bruto>maxPago,pares,
-      detalle:pares?`Primer número en postura ${SA.join(', ')} y segundo en postura ${SB.join(', ')}`:'No hubo acierto en ambos números'};
-  }
-  if(p<1||p>14) return bad('La postura va de 1 a 14.');
-  const n=String(L.n||'');
-  if(L.tipo==='inv'){
-    if(n.length!==3) return bad('Escribí las 3 cifras de la invertida.');
-    if(new Set(n.split('')).size!==3) return bad('Las 3 cifras de la invertida deben ser distintas.');
-    const comb=new Set(PERMS.map(q=>q.map(i=>n[i]).join('')));
-    const hits=[];
-    for(let i=1;i<=p;i++) if(comb.has(res[i-1])) hits.push(i);
-    const unit=m/6/p, bruto=hits.length*unit*450, maxPago=800*unit;       // Art. 41.4 (el importe impreso es el total) y 41.6 a 41.8
-    return {ok:true,premio:Math.min(bruto,maxPago),jugado:m,pos:hits,topeado:bruto>maxPago,
-      detalle:hits.length?hits.map(i=>`postura ${i} (${res[i-1]})`).join(', '):'No salió ninguna combinación'};
-  }
-  if(n.length<1||n.length>3) return bad('Escribí el número jugado (1 a 3 cifras).');
-  const k=n.length,hits=[];
-  for(let i=1;i<=p;i++) if(res[i-1].slice(-k)===n) hits.push(i);
-  const unit=m/p, bruto=hits.length*unit*MULT[k], maxPago=600*unit;       // Art. 9, 11 y 12
-  return {ok:true,premio:Math.min(bruto,maxPago),jugado:m,pos:hits,topeado:bruto>maxPago,
-    detalle:hits.length?hits.map(i=>`postura ${i} (${res[i-1]})`).join(', '):'No salió'};
-}
-/* ---------- Lectura de la boleta (texto del OCR -> datos) ---------- */
-const MESES={ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,set:9,sep:9,oct:10,nov:11,dic:12};
-function parseBoleta(txt){
-  const out={fecha:'',sorteo:'',lines:[],total:null,suma:0,ignoradas:[]};
-  const raw=String(txt||'').replace(/[—–_|]/g,' ');
-  let m=raw.match(/(\d{1,2})\s*\/\s*([A-Za-z]{3})[a-z]*\s*\/\s*(\d{2,4})/);
-  if(m&&MESES[m[2].toLowerCase()]){let y=+m[3];if(y<100)y+=2000;out.fecha=String(+m[1]).padStart(2,'0')+'/'+String(MESES[m[2].toLowerCase()]).padStart(2,'0')+'/'+y;}
-  else{m=raw.match(/(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4}|\d{2})\b/);if(m){let y=+m[3];if(y<100)y+=2000;out.fecha=String(+m[1]).padStart(2,'0')+'/'+String(+m[2]).padStart(2,'0')+'/'+y;}}
-  const low=raw.toLowerCase();
-  if(/tempran|tempra/.test(low)) out.sorteo='tempranero';
-  else if(/matut|matu/.test(low)) out.sorteo='matutino';
-  else if(/vesper|vespe|vesp/.test(low)) out.sorteo='vespertino';
-  else if(/noctur|noct/.test(low)) out.sorteo='nocturno';
-  const AMT='(\\d{1,3}(?:[.,]\\d{3})+|\\d{2,7})\\s*$'; // con o sin separador de miles (100, 1.000)
-  const money=s=>Number(s.replace(/[.,]/g,''));
-  const restDig=tok=>tok.slice(1).replace(/[lIi|]/g,'1').replace(/[Oo]/g,'0').replace(/\D/g,'');
-  const postura=tok=>{ // "I1","Cl"=1; "P10"=10; vacío=1; >14 -> primera cifra
-    const r=restDig(tok);let v=r?Number(r):1; if(v>14||v<1) v=Number(r[0])||1; return v;};
-  let pendR=null;
-  raw.split(/\r?\n/).forEach(ln=>{
-    const s=ln.trim(); if(!s) return;
-    const t=s.match(new RegExp('total\\D{0,60}'+AMT,'i'));
-    if(t){out.total=money(t[1]);return;}
-    let a=s.match(new RegExp('(?:^|\\D)(\\d)\\s*[.,]\\s*(\\d)\\s*[.,]\\s*(\\d)\\s+(\\S+)\\s+'+AMT));
-    if(a){out.lines.push({tipo:'inv',n:a[1]+a[2]+a[3],p:postura(a[4]),m:money(a[5]),n2:'',p2:7,amb:restDig(a[4]).length>1});return;}
-    // redoblona: "21 R1 ..... 1.000" y debajo "33 R7 ..... xx"
-    a=s.match(/^\D{0,4}?(\d{2})\s+[Rr](\S*)/);
-    if(a&&!new RegExp(AMT).test(s)&&pendR){pendR.n2=a[1];pendR.p2=postura('R'+a[2]);out.lines.push(pendR);pendR=null;return;}
-    a=s.match(new RegExp('^\\D{0,4}?(\\d{2})\\s+[Rr](\\S*?)\\s+'+AMT));
-    if(a){pendR={tipo:'red',n:a[1],p:postura('R'+a[2]),m:money(a[3]),n2:'',p2:7};return;}
-    a=s.match(new RegExp('^\\D{0,4}?(\\d{1,3})\\s+([CcPp][A-Za-z0-9|]*)\\s+'+AMT));
-    if(a){const c=/^[Cc]/.test(a[2]);out.lines.push({tipo:'dir',n:a[1],p:c?1:postura(a[2]),m:money(a[3]),n2:'',p2:7});return;}
-    if(/^\D{0,4}\d{1,3}\s+[A-Za-z]/.test(s)&&new RegExp(AMT).test(s)) out.ignoradas.push(s);
-  });
-  if(pendR){out.ignoradas.push('Redoblona '+pendR.n+' sin su segundo número');}
-  out.lines.forEach(L=>{if(L.amb){const o=out.lines.filter(x=>x!==L&&!x.amb&&x.tipo===L.tipo).map(x=>x.p);if(o.length&&o.every(v=>v===o[0])&&L.p>=10) L.p=o[0];}delete L.amb;});
-  out.suma=out.lines.reduce((s,L)=>s+L.m,0);
-  return out;
-}
 function parseResultados(txt){
   const out={fecha:'',sorteo:'',nums:[]};
   const raw=String(txt||'');
@@ -728,86 +643,6 @@ function parseResultados(txt){
   return out;
 }
 /*ENDENGINE*/
-
-/* ---------- Boleta con premio ---------- */
-const TIPOS=[['dir','Directa'],['inv','Invertida'],['red','Redoblona']];
-const TNAME={dir:'Directa',inv:'Invertida',red:'Redoblona'};
-const BKEY='crz_boleta';
-let BOL=null,FOTO=null;
-const nuevaLinea=()=>({tipo:'dir',n:'',p:1,m:0,n2:'',p2:7});
-const nuevaBoleta=()=>({fecha:iso2fmt(hoyStr()),sorteo:sugerido(SORTEOS),lines:[nuevaLinea()]});
-function loadBol(){
-  try{BOL=JSON.parse(localStorage.getItem(BKEY)||'null');}catch(e){BOL=null;}
-  if(!BOL||!Array.isArray(BOL.lines)||!BOL.lines.length||!BOL.fecha||!BOL.sorteo) BOL=nuevaBoleta();
-}
-function saveBol(){try{localStorage.setItem(BKEY,JSON.stringify(BOL));}catch(e){}}
-function bf(i,k,label,val,o={}){
-  const v=o.money?(val?fmt(val):''):(val===0||val==null?'':val);
-  return `<label class="fld"><span>${label}</span><div class="inp">${o.pre?`<i>${o.pre}</i>`:''}<input data-bi="${i}" data-k="${k}" type="text" inputmode="numeric" autocomplete="off"${o.ml?` maxlength="${o.ml}"`:''} value="${v}"></div></label>`;
-}
-function lineaHTML(L,i){
-  const t=L.tipo;
-  let h=`<div class="lcard"><div class="lhead"><b>Jugada ${i+1}</b>${BOL.lines.length>1?`<button class="icon-btn sm" data-act="del" data-i="${i}" aria-label="Quitar jugada ${i+1}">✕</button>`:''}</div>`;
-  h+=`<div class="chips">${TIPOS.map(([k,nm])=>`<button class="chip ${t===k?'on':''}" data-act="tipo" data-i="${i}" data-v="${k}">${nm}</button>`).join('')}</div>`;
-  if(t==='red'){
-    h+=`<div class="grid2">${bf(i,'n','Número (2 cifras)',L.n,{ml:2})}${bf(i,'p','Postura',L.p,{ml:2})}</div>`;
-    h+=`<div class="grid2">${bf(i,'n2','Redoblona (2 cifras)',L.n2,{ml:2})}${bf(i,'p2','Postura (7 a 14)',L.p2,{ml:2})}</div>`;
-  }else{
-    h+=`<div class="grid2">${bf(i,'n',t==='inv'?'Las 3 cifras (distintas)':'Número (1 a 3 cifras)',L.n,{ml:3})}${bf(i,'p','Postura (1 a 14)',L.p,{ml:2})}</div>`;
-  }
-  h+=bf(i,'m',t==='inv'?'Importe total de la jugada (el que figura en la boleta)':'Monto',L.m,{money:1,pre:'Gs.'});
-  return h+`</div>`;
-}
-function renderBol(app){
-  app=app||$('#app');
-  let h=`<div id="bol"><section class="card"><h2>🧾 Boleta con premio</h2><p class="hint">Subí la foto de la boleta y tocá “Leer los datos”: la app completa fecha, sorteo, números y montos. Revisá siempre contra la boleta. La app calcula el premio con el reglamento y los resultados que tengas cargados de esa fecha.</p>
-  <input type="file" id="foto" accept="image/*" hidden>
-  ${FOTO?`<img class="foto" id="fotoimg" src="${FOTO}" alt="Foto de la boleta"><p class="meta">Tocá la foto para agrandarla o achicarla. La lectura se hace en tu celular: la foto no se envía a ningún lado.</p><button class="btn full" data-act="leer" id="leerbtn" style="background:var(--accent);color:var(--accent-ink);margin-bottom:8px">🔍 Leer los datos de la foto</button><div id="lect"></div><div class="grid2"><button class="btn ghost" data-act="pick">Cambiar foto</button><button class="btn ghost" data-act="rmfoto">Quitar foto</button></div>`:`<button class="btn ghost full" data-act="pick">📷 Foto de la boleta</button>`}
-  </section><section class="card"><h2>Datos de la boleta</h2>
-  <label class="fld"><span>Fecha de la boleta</span><div class="inp"><i>📅</i><input data-bf="fecha" type="text" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="dd/mm/aaaa" value="${BOL.fecha}"></div></label>
-  <div class="chips">${SORTEOS.map(s=>`<button class="chip ${s[0]===BOL.sorteo?'on':''}" data-act="sorteo" data-v="${s[0]}">${s[2]} ${s[1].replace('Sorteo ','')}</button>`).join('')}</div>
-  ${BOL.lines.map(lineaHTML).join('')}
-  <button class="btn ghost full" data-act="add">+ Agregar otra jugada</button></section>
-  <div id="bres"></div>
-  <button class="btn ghost full" data-act="new">Nueva boleta</button></div>`;
-  app.innerHTML=h;
-  const root=$('#bol',app);
-  root.addEventListener('input',e=>{
-    const t=e.target;
-    if(t.dataset.bf==='fecha'){maskFecha(t);BOL.fecha=t.value;}
-    else if(t.dataset.bi!==undefined){
-      const L=BOL.lines[+t.dataset.bi],k=t.dataset.k;
-      if(k==='m'){const v=num(t.value);t.value=v?fmt(v):'';L.m=v;}
-      else if(k==='n'||k==='n2'){t.value=t.value.replace(/\D/g,'');L[k]=t.value;}
-      else{const v=num(t.value);t.value=v?String(v):'';L[k]=v;}
-    }else return;
-    saveBol();updateBol();
-  });
-  root.addEventListener('click',e=>{
-    const b=e.target.closest('[data-act]');
-    if(e.target.id==='fotoimg'){e.target.classList.toggle('big');return;}
-    if(!b) return;
-    const a=b.dataset.act,i=+b.dataset.i;
-    if(a==='pick'){$('#foto',app).click();return;}
-    if(a==='leer'){hacerLectura(app,b);return;}
-    if(a==='rmfoto'){if(FOTO)URL.revokeObjectURL(FOTO);FOTO=null;renderBol(app);return;}
-    if(a==='sorteo') BOL.sorteo=b.dataset.v;
-    else if(a==='tipo'){const L=BOL.lines[i];L.tipo=b.dataset.v;if(L.tipo==='red'){L.n=String(L.n).slice(0,2);if(!(L.p2>=7))L.p2=7;}}
-    else if(a==='add') BOL.lines.push(nuevaLinea());
-    else if(a==='del') BOL.lines.splice(i,1);
-    else if(a==='new'){BOL=nuevaBoleta();if(FOTO)URL.revokeObjectURL(FOTO);FOTO=null;}
-    else if(a==='goRes'){const iso=fmt2iso(BOL.fecha);RDATE=iso||hoyStr();LD=BOL.sorteo;S.tab='res';save();render();return;}
-    else if(a==='wa'){const c=calcBol();if(c.listo)wa(bolText(c));return;}
-    else return;
-    saveBol();renderBol(app);
-  });
-  $('#foto',app).addEventListener('change',e=>{
-    const f=e.target.files&&e.target.files[0];if(!f) return;
-    if(FOTO)URL.revokeObjectURL(FOTO);
-    FOTO=URL.createObjectURL(f);LECT=null;renderBol(app);
-  });
-  updateBol();
-}
 
 /* ---------- OCR de la foto (Tesseract.js, se descarga solo al usarlo) ---------- */
 function loadScript(src){return new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ko(new Error('No se pudo cargar '+src));document.head.appendChild(s);});}
@@ -828,12 +663,11 @@ function prepImg(img,kk){
   }
   x.putImageData(d,0,0);return c;
 }
-const okLectura=r=>r.lines.length>0&&r.total!=null&&r.suma===r.total;
 const modo=a=>a.reduce((m,v)=>{m[v]=(m[v]||0)+1;return m;},{});
-function votar(rs,esRes){ // une varias lecturas: gana la mayoría; si no hay, se avisa la duda
-  const buenas=rs.filter(r=>esRes?r.nums.every(Boolean):okLectura(r)); // solo cuentan las lecturas completas (la suma coincide con el total)
+function votar(rs){ // une varias lecturas: gana la mayoría; si no hay, se avisa la duda
+  const buenas=rs.filter(r=>r.nums.every(Boolean)); // solo cuentan las lecturas completas (la suma coincide con el total)
   const todas=rs; if(buenas.length) rs=buenas;
-  const sc=x=>x.lines?x.lines.length+(okLectura(x)?100:0):x.nums.filter(Boolean).length;
+  const sc=x=>x.nums.filter(Boolean).length;
   const base=rs.reduce((b,x)=>sc(x)>sc(b)?x:b,rs[0]);
   const top=k=>{const c=modo(todas.map(x=>x[k]).filter(Boolean)),e=Object.entries(c).sort((a,b)=>b[1]-a[1]);return e.length?e[0][0]:'';};
   const out=Object.assign({},base,{fecha:top('fecha')||base.fecha,sorteo:top('sorteo')||base.sorteo,dudas:[]});
@@ -844,32 +678,15 @@ function votar(rs,esRes){ // une varias lecturas: gana la mayoría; si no hay, s
     if(e.length>1) out.dudas.push(`${etq}: leí ${e[0][0]} (otra lectura dio ${e[1][0]})`);
     return e[0][0];
   };
-  if(esRes){
-    out.nums=base.nums.map((x,i)=>pick(rs.map(r=>r.nums[i]).filter(Boolean),x,`Puesto ${i+1}`));
-  }else{
-    const tc=base.lines.map(()=>0);
-    out.lines=base.lines.map((L,i)=>{
-      const ord=base.lines.slice(0,i).filter(x=>x.tipo===L.tipo).length;
-      const mismos=rs.filter(r=>r.lines.filter(x=>x.tipo===L.tipo).length===base.lines.filter(x=>x.tipo===L.tipo).length).map(r=>r.lines.filter(x=>x.tipo===L.tipo)[ord]);
-      const N=Object.assign({},L);
-      ['n','p','m','n2','p2'].forEach(f=>{const v=pick(mismos.map(x=>String(x[f])).filter(s=>s!==''&&s!=='0'),String(L[f]),`Jugada ${i+1}`);N[f]=(f==='n'||f==='n2')?v:Number(v);});
-      // lecturas descartadas (no cierran con el total) que difieren en una sola cifra: avisar, no ocultar
-      ['n','n2'].forEach(f=>{if(!N[f]) return;const ya=out.dudas.some(d=>d.startsWith(`Jugada ${i+1}:`)&&d.includes(f==='n'?'':'\u0000'));
-        const alt=new Set(todas.filter(r=>r.lines.filter(x=>x.tipo===L.tipo).length===base.lines.filter(x=>x.tipo===L.tipo).length).map(r=>(r.lines.filter(x=>x.tipo===L.tipo)[ord]||{})[f]).filter(v=>v&&v!==N[f]&&v.length===N[f].length&&[...v].filter((c,k)=>c!==N[f][k]).length===1));
-        if(alt.size&&!out.dudas.some(d=>d.startsWith(`Jugada ${i+1}:`))) out.dudas.push(`Jugada ${i+1}: leí ${N[f]} pero otra lectura dio ${[...alt].join(' / ')}`);});
-      return N;
-    });
-    out.suma=out.lines.reduce((s,L)=>s+L.m,0);
-  }
+  out.nums=base.nums.map((x,i)=>pick(rs.map(r=>r.nums[i]).filter(Boolean),x,`Puesto ${i+1}`));
   return out;
 }
-async function leerFoto(url,onProg,parse,ok,esRes){
-  parse=parse||parseBoleta;ok=ok||(r=>okLectura(r)&&r.fecha&&r.sorteo);
+async function leerFoto(url,onProg,parse,ok){
   if(!window.Tesseract){onProg('Descargando el lector (solo la primera vez, ~11 MB)…',0);await loadScript('ocr/tesseract.min.js');}
   const img=new Image();img.src=url;await img.decode();
   const cvs={adapt:prepImg(img),raw:rawImg(img),adapt2:prepImg(img,0.06)};
   const VAR=[['adapt','6'],['raw','6'],['adapt','4'],['raw','4'],['adapt2','6']];
-  const sig=r=>esRes?r.nums.join(','):JSON.stringify(r.lines);
+  const sig=r=>r.nums.join(',');
   const wk=await Tesseract.createWorker('eng',1,{workerPath:'ocr/worker.min.js',corePath:'ocr/',langPath:'ocr/',gzip:true,
     logger:m=>{if(/loading|initializing/.test(m.status))onProg('Preparando el lector…',m.progress||0);}});
   try{
@@ -882,9 +699,9 @@ async function leerFoto(url,onProg,parse,ok,esRes){
       // dos lecturas distintas que coinciden y están completas: alcanza
       if(rs.length>=2&&ok(rs[0])&&sig(rs[0])===sig(rs[rs.length-1])&&(rs[0].fecha||'')===(rs[rs.length-1].fecha||'')) break;
     }
-    const f=votar(rs,esRes);
+    const f=votar(rs);
     f.lecturas=rs.length;
-    if(esRes&&(!f.sorteo||!f.fecha)){ // encabezado chico o con letras claras sobre fondo oscuro: franjas ampliadas, normal y en negativo
+    if(!f.sorteo||!f.fecha){ // encabezado chico o con letras claras sobre fondo oscuro: franjas ampliadas, normal y en negativo
       const W=img.naturalWidth,H=img.naturalHeight,bh=Math.round(H*0.1);
       await wk.setParameters({tessedit_pageseg_mode:'7',preserve_interword_spaces:'1'});
       outer:for(let y=0;y<H*0.45;y+=Math.round(H*0.05)){
@@ -902,86 +719,6 @@ async function leerFoto(url,onProg,parse,ok,esRes){
     return f;
   }finally{try{await wk.terminate();}catch(e){}}
 }
-let LECT=null; // resultado de la última lectura (para el aviso)
-async function hacerLectura(app,btn){
-  const box=$('#lect',app);btn.disabled=true;
-  const prog=(t,f)=>{box.innerHTML=`<p class="meta" style="font-weight:700">${t}${f?` ${Math.round(f*100)}%`:''}</p>`;};
-  try{
-    prog('Preparando…',0);
-    const r=await leerFoto(FOTO,prog);
-    if(!r||!r.lines.length){box.innerHTML=`<div class="warn">No pude leer jugadas en la foto. Probá con otra foto más derecha, con buena luz y sin sombras, o cargá los datos a mano abajo.</div>`;btn.disabled=false;return;}
-    if(r.fecha) BOL.fecha=r.fecha;
-    if(r.sorteo) BOL.sorteo=r.sorteo;
-    BOL.lines=r.lines.map(L=>Object.assign(nuevaLinea(),L));
-    saveBol();
-    const av=[];
-    if(!r.fecha) av.push('No pude leer la fecha.');
-    if(!r.sorteo) av.push('No pude leer el sorteo.');
-    if(r.total==null) av.push('No encontré el total impreso para comprobar.');
-    else if(r.suma!==r.total) av.push(`La suma de los montos leídos (${gs(r.suma)}) no coincide con el total de la boleta (${gs(r.total)}): falta o está mal leída alguna jugada.`);
-    (r.dudas||[]).forEach(d=>av.push(d+'.'));
-    if(r.ignoradas.length&&(r.total==null||r.suma!==r.total)) av.push(`No pude interpretar ${r.ignoradas.length} línea(s) con importe (por ejemplo redoblonas): cargalas a mano.`);
-    LECT={ok:!av.length,av};
-    renderBol(app);
-    const bx=$('#lect',app);
-    bx.innerHTML=LECT.ok?`<div class="meta" style="font-weight:800;color:var(--green,inherit)">✅ Leí ${r.lines.length} jugada(s) y la suma coincide con el total ${gs(r.total)}. Igual, revisá los datos contra la boleta.</div>`:`<div class="warn">${av.join('<br>')}<br>Revisá y corregí los datos abajo.</div>`;
-  }catch(e){
-    box.innerHTML=`<div class="warn">No se pudo leer la foto (${e&&e.message?e.message:'error'}). Si es la primera vez, hace falta internet para descargar el lector. Podés cargar los datos a mano.</div>`;btn.disabled=false;
-  }
-}
-function calcBol(){
-  const out={iso:fmt2iso(BOL.fecha),res:null,filas:[],total:0,jugado:0,listo:false,errores:[]};
-  if(!out.iso){out.err='Escribí la fecha de la boleta completa, por ejemplo 27/11/2026.';return out;}
-  const d=diasDesde(out.iso);
-  if(d<0){out.err='La fecha de la boleta es posterior a hoy.';return out;}
-  if(d>60) out.aviso=`Pasaron ${d} días del sorteo. Según el reglamento (Art. 40) los premios se abonan hasta 60 días después.`;
-  const res=(HIST[out.iso]||{})[BOL.sorteo];
-  if(!res||res.length<14){out.falta=true;return out;}
-  out.res=res;
-  BOL.lines.forEach((L,i)=>{
-    const r=evalLinea(L,res);
-    out.filas.push({L,r});
-    if(!r.ok) out.errores.push(`Jugada ${i+1}: ${r.msg}`);
-    else{out.total+=r.premio;out.jugado+=r.jugado;}
-  });
-  out.listo=out.errores.length===0;
-  return out;
-}
-function updateBol(){
-  const box=$('#bres');if(!box) return;
-  const c=calcBol(),sn=SORTEOS.find(s=>s[0]===BOL.sorteo)[1];
-  let h='';
-  if(c.err){box.innerHTML=`<div class="warn">${c.err}</div>`;return;}
-  if(c.aviso) h+=`<div class="warn">${c.aviso}</div>`;
-  if(c.falta){
-    box.innerHTML=h+`<div class="warn">No tenés cargados los resultados del ${BOL.fecha} para el ${sn}. Cargalos para calcular el premio.</div><button class="btn full" data-act="goRes" style="background:var(--accent);color:var(--accent-ink)">Cargar esos resultados</button>`;
-    return;
-  }
-  const hit=new Set();c.filas.forEach(f=>{if(f.r.ok)f.r.pos.forEach(x=>hit.add(x));});
-  h+=`<section class="card"><h2>${sn} · ${BOL.fecha}</h2><div class="balls">${c.res.map((x,i)=>`<button class="ball ${hit.has(i+1)?'hit':''}" data-n="${x}"><small>${p2(i+1)}</small><b>${x}</b></button>`).join('')}</div></section>`;
-  h+=`<section class="card"><h2>Jugadas</h2><div class="list">${c.filas.map(({L,r},i)=>{
-    const tit=`${TNAME[L.tipo]} ${L.tipo==='red'?`${L.n} (post. ${L.p}) y ${L.n2} (post. ${L.p2})`:`${L.n} · postura ${L.p}`}`;
-    if(!r.ok) return `<div class="li"><div><div class="nm">Jugada ${i+1}</div><div class="meta" style="margin:2px 0 0;color:var(--red);font-weight:700">${r.msg}</div></div></div>`;
-    const extra=[L.tipo==='inv'?`Importe total ${gs(r.jugado)} (${gs(r.jugado/6)} por combinación)`:`Jugado ${gs(r.jugado)}`,r.topeado?'se paga el máximo del reglamento':'',(L.tipo==='red'&&r.pares>1)?'con repeticiones: la liquidación exacta la define el concesionario':''].filter(Boolean).join(' · ');
-    return `<div class="li"><div style="min-width:0"><div class="nm" style="min-width:0">${tit}</div><div class="meta" style="margin:2px 0 0">${r.detalle}. ${extra}</div></div><span class="am">${r.premio>0?gs(r.premio):'Sin premio'}</span></div>`;
-  }).join('')}</div></section>`;
-  if(c.listo){
-    h+=`<section class="hero"><div class="lbl">${c.total>0?'Premio total a pagar':'Esta boleta no tiene premio'}</div><div class="big">${gs(c.total)}</div><div class="row"><span>Total jugado</span><b>${gs(c.jugado)}</b></div></section><button class="btn full" data-act="wa">Compartir por WhatsApp</button>`;
-  }else{
-    h+=`<div class="warn">${c.errores.join('<br>')}</div>`;
-  }
-  box.innerHTML=h;
-  $$('[data-n]',box).forEach(b=>b.onclick=()=>toast(dm(b.dataset.n)));
-}
-function bolText(c){
-  const sn=SORTEOS.find(s=>s[0]===BOL.sorteo)[1];
-  let t=`🧾 *Boleta · Cálculos de premios by CRz*\n📅 ${BOL.fecha} · ${sn}\n━━━━━━━━━━\n`;
-  c.filas.forEach(({L,r})=>{
-    t+=`• ${TNAME[L.tipo]} ${L.tipo==='red'?`${L.n}-${L.n2} (post. ${L.p} y ${L.p2})`:`${L.n} (post. ${L.p})`} · ${gs(L.m)} → ${r.premio>0?`*${gs(r.premio)}*`:'sin premio'}\n`;
-  });
-  return t+`━━━━━━━━━━\n🏆 *PREMIO TOTAL: ${gs(c.total)}*`;
-}
-
 /* ---------- Sueños 00-99 ---------- */
 let QUERY='';
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -1007,7 +744,7 @@ function updSue(){
 function render(){
   $$('.tabbtn').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab));
   const app=$('#app');
-  if(S.tab==='tabla') renderTabla(app); else if(S.tab==='mil') renderMil(app); else if(S.tab==='res') renderRes(app); else if(S.tab==='sue') renderSue(app); else if(S.tab==='bol') renderBol(app); else renderCalc(app);
+  if(S.tab==='tabla') renderTabla(app); else if(S.tab==='mil') renderMil(app); else if(S.tab==='res') renderRes(app); else if(S.tab==='sue') renderSue(app); else renderCalc(app);
   window.scrollTo(0,0);
 }
 $$('.tabbtn').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;save();render();});
@@ -1033,7 +770,7 @@ window.addEventListener('appinstalled',()=>{$('#install').hidden=true;});
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
-loadHist();loadBol();
+loadHist();try{localStorage.removeItem('crz_boleta');}catch(e){}
 render();
 </script>
 </body>
